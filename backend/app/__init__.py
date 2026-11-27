@@ -21,7 +21,13 @@ def create_app(config_name=None):
         config_name = os.getenv('FLASK_ENV', 'development')
 
     app = Flask(__name__)
-    app.config.from_object(config_by_name.get(config_name, config_by_name['default']))
+    config_obj = config_by_name.get(config_name, config_by_name['default'])
+    app.config.from_object(config_obj)
+
+    # In production mode, enforce production database TLS configuration
+    if config_name == 'production' or app.config.get('ENV') == 'production':
+        from .config import resolve_production_database_uri
+        app.config['SQLALCHEMY_DATABASE_URI'] = resolve_production_database_uri()
 
     # Ensure instance directory exists for SQLite database storage
     instance_path = os.path.join(app.root_path, '..', 'instance')

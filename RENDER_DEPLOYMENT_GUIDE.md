@@ -64,7 +64,7 @@ GearShift Auto's relational schema utilizes MySQL-specific features:
 ### 3.2 Recommended Cloud MySQL Providers
 | Provider | Plan / Tier | Features | Connection URI Example |
 | :--- | :--- | :--- | :--- |
-| **Aiven for MySQL** | Free / Startup | Automatic TLS certificates, automated backups | `mysql+pymysql://avnadmin:pwd@mysql-xxx.aivencloud.com:12345/defaultdb?ssl-mode=REQUIRED` |
+| **Aiven for MySQL** | Free / Startup | Automatic TLS certificates, automated backups | `mysql://avnadmin:pwd@mysql-xxx.aivencloud.com:12345/defaultdb` |
 | **DigitalOcean** | Managed MySQL | Auto-scaling, connection pooler, standby nodes | `mysql+pymysql://doadmin:pwd@db-mysql-xxx.db.ondigitalocean.com:25060/defaultdb?ssl_ca=ca-certificate.crt` |
 | **AWS RDS** | db.t4g.micro | Enterprise Multi-AZ, VPC peering | `mysql+pymysql://admin:pwd@gearshift.c123.ap-south-1.rds.amazonaws.com:3306/gearshift_db` |
 | **PlanetScale** | Scaled MySQL | Serverless branching, zero-downtime schema changes | `mysql+pymysql://user:pwd@aws.connect.psdb.cloud/gearshift?ssl_mode=verify_identity` |
@@ -76,14 +76,34 @@ mysql+pymysql://<DB_USER>:<DB_PASSWORD>@<DB_HOST>:<DB_PORT>/<DB_NAME>?charset=ut
 ```
 *Note: The application's `backend/app/config.py` automatically detects and normalizes `mysql://` to `mysql+pymysql://` for driver compatibility.*
 
-### 3.4 SSL/TLS Certificate Handling on Render
-If your MySQL provider requires an SSL certificate (such as Aiven or AWS RDS):
-1. In Render Dashboard, navigate to your backend Web Service $\rightarrow$ **Environment** $\rightarrow$ **Secret Files**.
-2. Add a new file named `ca.pem` containing your database provider's CA root certificate.
-3. Update `DATABASE_URL` query string to:
-   ```text
-   mysql+pymysql://<user>:<password>@<host>:<port>/<dbname>?charset=utf8mb4&ssl_ca=/etc/secrets/ca.pem
-   ```
+### 3.4 Aiven MySQL SSL/TLS Certificate Configuration on Render
+Aiven MySQL requires mandatory TLS encryption. PyMySQL and SQLAlchemy enforce strict certificate verification and hostname validation against Aiven's Root/Project CA certificate.
+
+#### Step 1: Download Aiven's CA Root Certificate
+1. Log into your [Aiven Console](https://console.aiven.io/).
+2. Select your MySQL service.
+3. In the **Overview** tab under **Connection information**, locate **CA Certificate**.
+4. Click **Download CA certificate** (downloads as `ca.pem`).
+
+#### Step 2: Add `ca.pem` as a Render Secret File
+Render provides secure filesystem mounting for certificates via Secret Files:
+1. In the [Render Dashboard](https://dashboard.render.com), open the `gearshift-backend` service.
+2. Navigate to the **Environment** tab.
+3. Scroll down to the **Secret Files** section.
+4. Click **Add Secret File**.
+5. Set **Filename** to `ca.pem`. Render automatically mounts this file at `/etc/secrets/ca.pem`.
+6. Paste the entire contents of the downloaded `ca.pem` (including `-----BEGIN CERTIFICATE-----` and `-----END CERTIFICATE-----`), or upload the file.
+7. Click **Save Changes**.
+
+#### Step 3: Configure `DATABASE_URL`
+Set `DATABASE_URL` in the Render Environment tab to your Aiven MySQL Service URI:
+```text
+mysql://avnadmin:<password>@<host>:<port>/defaultdb
+```
+*(Note: The backend's `normalize_database_url` automatically converts `mysql://` to `mysql+pymysql://`, automatically strips any incompatible `?ssl-mode=REQUIRED` parameter, and attaches `ssl_ca=/etc/secrets/ca.pem` with `ssl_check_hostname=true` to guarantee strict hostname verification and certificate validation).*
+
+#### Safe-Failure Security Guarantee:
+If the CA certificate file is missing at `/etc/secrets/ca.pem` in production, GearShift Auto aborts startup immediately with a clear `FileNotFoundError`, guaranteeing that unencrypted or unverified database connections can never occur.
 
 ---
 

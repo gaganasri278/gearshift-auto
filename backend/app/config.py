@@ -1,10 +1,99 @@
 import os
 from datetime import timedelta
+from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
 from dotenv import load_dotenv
 
 # Load environment variables from .env file
 basedir = os.path.abspath(os.path.dirname(os.path.dirname(__file__)))
 load_dotenv(os.path.join(basedir, '.env'))
+
+DEFAULT_RENDER_SECRET_CA_PATH = '/etc/secrets/ca.pem'
+
+
+def normalize_database_url(raw_url, is_production=False, ssl_ca_path=None):
+    """
+    Normalizes a MySQL connection URL for SQLAlchemy + PyMySQL.
+    - Converts mysql:// to mysql+pymysql://.
+    - Strips incompatible query parameters (e.g. ssl-mode, ssl_mode) that crash PyMySQL.
+    - Configures secure TLS with CA certificate and strict hostname verification.
+    - Fails safely in production if the CA certificate file is missing.
+    """
+    if not raw_url:
+        return ''
+
+    url = raw_url.strip()
+    if url.startswith('mysql://'):
+        url = 'mysql+pymysql://' + url[len('mysql://'):]
+
+    if not url.startswith('mysql+pymysql://'):
+        return url
+
+    # Handle URLs where first parameter erroneously started with & instead of ?
+    if '?' not in url and '&' in url:
+        url = url.replace('&', '?', 1)
+
+    parsed = urlparse(url)
+    query_params = parse_qs(parsed.query, keep_blank_values=False)
+
+    # Strip incompatible parameters that crash PyMySQL's Connection.__init__
+    query_params.pop('ssl-mode', None)
+    query_params.pop('ssl_mode', None)
+
+    # Determine CA certificate path:
+    # 1. Existing ssl_ca in query parameters
+    # 2. Explicit ssl_ca_path parameter
+    # 3. MYSQL_SSL_CA environment variable
+    # 4. Default Render Secret File path (/etc/secrets/ca.pem)
+    existing_ca = query_params.get('ssl_ca', [None])[0]
+    target_ca = (
+        existing_ca or
+        ssl_ca_path or
+        os.getenv('MYSQL_SSL_CA') or
+        (DEFAULT_RENDER_SECRET_CA_PATH if (is_production or os.path.exists(DEFAULT_RENDER_SECRET_CA_PATH)) else None)
+    )
+
+    if target_ca:
+        if not os.path.exists(target_ca):
+            if is_production or os.getenv('FLASK_ENV') == 'production':
+                raise FileNotFoundError(
+                    f"Production MySQL TLS configuration error: CA certificate file not found at '{target_ca}'. "
+                    f"Please mount Aiven's CA certificate as a Render Secret File at '{DEFAULT_RENDER_SECRET_CA_PATH}' "
+                    f"or configure MYSQL_SSL_CA to point to a valid CA certificate file."
+                )
+        else:
+            query_params['ssl_ca'] = [target_ca]
+            if 'ssl_check_hostname' not in query_params:
+                query_params['ssl_check_hostname'] = ['true']
+    elif is_production or os.getenv('FLASK_ENV') == 'production':
+        raise FileNotFoundError(
+            f"Production MySQL TLS configuration error: Aiven MySQL requires secure TLS verification, but no CA "
+            f"certificate was found at '{DEFAULT_RENDER_SECRET_CA_PATH}'. "
+            f"Please download the CA certificate from Aiven Console and add it as a Render Secret File mounted at '{DEFAULT_RENDER_SECRET_CA_PATH}'."
+        )
+
+    flat_query = []
+    for k, v_list in query_params.items():
+        for v in v_list:
+            flat_query.append((k, v))
+    new_query = urlencode(flat_query)
+
+    return urlunparse((
+        parsed.scheme,
+        parsed.netloc,
+        parsed.path,
+        parsed.params,
+        new_query,
+        parsed.fragment
+    ))
+
+
+def resolve_production_database_uri():
+    """Resolves and validates the production MySQL URI with mandatory TLS CA verification."""
+    raw = (os.getenv('DATABASE_URL') or '').strip()
+    if not raw:
+        raw = Config.MYSQL_URI
+    return normalize_database_url(raw, is_production=True)
+
 
 
 class Config:
@@ -28,14 +117,14 @@ class Config:
 
     # Normalize DATABASE_URL if provided (e.g. from cloud managed MySQL providers like Aiven, AWS RDS, DigitalOcean)
     _env_db_url = (os.getenv('DATABASE_URL') or '').strip()
-    if _env_db_url.startswith('mysql://'):
-        _env_db_url = _env_db_url.replace('mysql://', 'mysql+pymysql://', 1)
+    _is_prod = os.getenv('FLASK_ENV') == 'production'
 
     # Use SQLite if fallback requested or explicit DATABASE_URL provided
-    if USE_SQLITE_FALLBACK:
-        SQLALCHEMY_DATABASE_URI = _env_db_url if _env_db_url else SQLITE_URI
+    if USE_SQLITE_FALLBACK and not _env_db_url:
+        SQLALCHEMY_DATABASE_URI = SQLITE_URI
     else:
-        SQLALCHEMY_DATABASE_URI = _env_db_url if _env_db_url else MYSQL_URI
+        _target_raw = _env_db_url if _env_db_url else MYSQL_URI
+        SQLALCHEMY_DATABASE_URI = normalize_database_url(_target_raw, is_production=_is_prod)
 
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = {
@@ -99,6 +188,10 @@ class ProductionConfig(Config):
     DEBUG = False
     ENV = 'production'
     USE_SQLITE_FALLBACK = False
+
+    @classmethod
+    def get_database_uri(cls):
+        return resolve_production_database_uri()
 
 
 config_by_name = {
