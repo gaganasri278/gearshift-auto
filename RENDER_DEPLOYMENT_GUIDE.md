@@ -34,16 +34,21 @@ graph LR
 
 ---
 
-## 2. PRE-DEPLOYMENT PREREQUISITES & MISSING ITEMS
+## 2. DEPLOYMENT PREREQUISITES & STATUS
 
-Before deploying to Render, the following prerequisites must be provisioned by the operations team:
+### Current Infrastructure Status:
+* [x] **Git Repository Configured:** Connected to remote `https://github.com/gaganasri278/gearshift-auto.git` on branch `main`.
+* [x] **Persistent MySQL 8 Instance:** Provisioned via Aiven for MySQL with SSL/TLS encryption.
+* [x] **Render Configuration:** Blueprint `render.yaml` configured with `plan: free` for backend Web Service and free Static Site with SPA client routing.
+* [ ] **Render Blueprint Deployment:** Connect repository on [dashboard.render.com](https://dashboard.render.com) and supply runtime environment parameters.
 
-> [!IMPORTANT]
-> **Missing Prerequisites Required Prior to Live Deployment:**
-> 1. **Git Remote Repository:** Push this project to a remote Git provider (GitHub or GitLab) so Render can pull repository commits.
-> 2. **Persistent MySQL 8 Instance:** Render does **not** provide native managed MySQL (Render only provides PostgreSQL). You must provision an external MySQL 8 database (e.g. Aiven, DigitalOcean, or AWS RDS).
-> 3. **Production Secrets:** Generate two 64-character hexadecimal secrets for `SECRET_KEY` and `JWT_SECRET_KEY` (or let Render auto-generate them in `render.yaml`).
-> 4. **Live Razorpay Credentials (Optional):** Required only if accepting real customer online payments in production; otherwise, offline payment recording (cash/UPI/card) remains fully functional.
+> [!NOTE]
+> **Runtime Parameters Provided in Render Dashboard:**
+> 1. **`DATABASE_URL`:** Your Aiven MySQL 8 connection URI (e.g. `mysql+pymysql://avnadmin:***@<host>:<port>/defaultdb?ssl-mode=REQUIRED`).
+> 2. **`CORS_ORIGINS`:** Set to your Render frontend static site domain once generated (e.g. `https://gearshift-frontend.onrender.com`).
+> 3. **`VITE_API_BASE_URL`:** Fully qualified backend URL with `/api/v1` prefix (e.g. `https://gearshift-backend.onrender.com/api/v1`).
+> 4. **`SECRET_KEY` & `JWT_SECRET_KEY`:** Render will auto-generate secure 256-bit random keys (`generateValue: true`).
+> 5. **Live Razorpay Credentials (Optional):** Required only if enabling live customer online card/UPI payments in production. Offline payment recording (cash/UPI/POS) remains active without keys.
 
 ---
 
@@ -119,14 +124,12 @@ If your MySQL provider requires an SSL certificate (such as Aiven or AWS RDS):
 
 ### Option A: 1-Click Blueprint Deployment via `render.yaml` (Recommended)
 
-1. **Commit Code to Git:**
-   Ensure the newly created `render.yaml` and updated `backend/requirements.txt` are committed to your repository:
+1. **Commit & Push to GitHub:**
+   Ensure `render.yaml` and deployment configurations are pushed to GitHub:
    ```bash
-   git init
    git add .
-   git commit -m "chore: prepare Render deployment configuration"
-   git remote add origin https://github.com/<your-account>/<your-repo>.git
-   git push -u origin main
+   git commit -m "chore: configure free-tier Render deployment and startup sequencing"
+   git push origin main
    ```
 2. **Log into Render:**
    Navigate to [dashboard.render.com](https://dashboard.render.com).
@@ -142,7 +145,7 @@ If your MySQL provider requires an SSL certificate (such as Aiven or AWS RDS):
 6. **Deploy:**
    Click **Apply**. Render will automatically:
    - Build and start the Python backend web service.
-   - Run `flask db upgrade` during the pre-deploy phase.
+   - Run `flask db upgrade` on startup before launching Gunicorn.
    - Build and publish the React static site with SPA routing rules.
 
 ---
@@ -160,9 +163,9 @@ If you prefer configuring services manually in the Render dashboard:
    - **Root Directory:** `backend`
    - **Runtime:** `Python 3`
    - **Build Command:** `pip install --upgrade pip && pip install -r requirements.txt`
-   - **Pre-Deploy Command:** `flask db upgrade`
-   - **Start Command:** `gunicorn -c gunicorn.conf.py wsgi:app`
-   - **Instance Type:** Starter (recommended) or Free.
+   - **Start Command:** `flask db upgrade && gunicorn -c gunicorn.conf.py wsgi:app`
+   - **Instance Type:** Free ($0/month — no credit card required).
+   *(Note: Pre-deploy commands are only available on paid instances. On Render Free tier, running `flask db upgrade` in the start command ensures migrations run automatically on every launch at zero cost).*
 4. Add Environment Variables (from Section 4.1):
    - `FLASK_ENV=production`
    - `USE_SQLITE_FALLBACK=False`
@@ -245,4 +248,4 @@ The project `.gitignore` has been audited and updated to prevent accidental cred
 
 ---
 **Report Certified By:** Antigravity Autonomous Deployment Core  
-**Readiness Status:** PREPARED FOR RENDER DEPLOYMENT (Awaiting User Git Remote & Cloud MySQL Instance)
+**Readiness Status:** READY FOR RENDER BLUEPRINT CREATION (GitHub & Aiven MySQL Configured)

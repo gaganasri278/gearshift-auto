@@ -11,10 +11,9 @@ services:
     name: gearshift-backend
     runtime: python
     rootDir: backend
-    plan: starter # Starter plan recommended for sustained production workloads
+    plan: free # Render Free tier Web Service ($0/month, no payment method required)
     buildCommand: pip install --upgrade pip && pip install -r requirements.txt
-    preDeployCommand: flask db upgrade
-    startCommand: gunicorn -c gunicorn.conf.py wsgi:app
+    startCommand: flask db upgrade && gunicorn -c gunicorn.conf.py wsgi:app
     healthCheckPath: /api/v1/health
     envVars:
       - key: FLASK_ENV
@@ -40,9 +39,9 @@ services:
         value: intrastate
       - key: WORKSHOP_SLOT_CAPACITY
         value: "3"
-      # Gunicorn Concurrency Settings
+      # Gunicorn Concurrency Settings (Calibrated for Render Free 512MB RAM)
       - key: GUNICORN_WORKERS
-        value: "4"
+        value: "2"
       - key: GUNICORN_THREADS
         value: "2"
       - key: GUNICORN_TIMEOUT
