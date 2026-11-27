@@ -1,0 +1,58 @@
+# Python
+venv/
+backend/venv/
+__pycache__/
+backend/__pycache__/
+backend/*/__pycache__/
+backend/*/*/__pycache__/
+*.py[cod]
+*$py.class
+instance/
+backend/instance/
+.pytest_cache/
+backend/.pytest_cache/
+
+# Node
+node_modules/
+frontend/node_modules/
+dist/
+frontend/dist/
+.vite/
+frontend/.vite/
+
+# Environment Variables & Secrets
+.env
+.env.*
+backend/.env
+frontend/.env
+*.local
+*.pem
+*.key
+*.cert
+*.crt
+
+# Explicitly preserve environment example templates
+!.env.example
+!backend/.env.example
+!frontend/.env.example
+!*.example
+
+# Databases, Backups & Dumps
+*.db
+*.sqlite
+*.sqlite3
+*.sql
+*.dump
+*.bak
+
+# Uploads & User Data
+uploads/
+backend/uploads/
+*.pdf
+*.log
+
+# System & IDE
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,77 @@
+# Render Infrastructure-as-Code Blueprint for GearShift Auto
+# Documentation: https://render.com/docs/blueprint-spec
+
+version: "1"
+
+services:
+  # ============================================================================
+  # 1. FLASK BACKEND WEB SERVICE
+  # ============================================================================
+  - type: web
+    name: gearshift-backend
+    runtime: python
+    rootDir: backend
+    plan: starter # Starter plan recommended for sustained production workloads
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    preDeployCommand: flask db upgrade
+    startCommand: gunicorn -c gunicorn.conf.py wsgi:app
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: FLASK_ENV
+        value: production
+      - key: USE_SQLITE_FALLBACK
+        value: "False"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      # Persistent MySQL 8 Database Connection String
+      # Format: mysql+pymysql://<user>:<password>@<host>:<port>/<dbname>?ssl_ca=<path_or_options>
+      - key: DATABASE_URL
+        sync: false
+      # Allowed CORS Origins (set to your frontend static site URL or comma-separated domains)
+      - key: CORS_ORIGINS
+        sync: false
+      - key: WORKSHOP_NAME
+        value: GearShift Auto Workshop
+      - key: WORKSHOP_STATE
+        value: KA
+      - key: DEFAULT_TAX_TYPE
+        value: intrastate
+      - key: WORKSHOP_SLOT_CAPACITY
+        value: "3"
+      # Gunicorn Concurrency Settings
+      - key: GUNICORN_WORKERS
+        value: "4"
+      - key: GUNICORN_THREADS
+        value: "2"
+      - key: GUNICORN_TIMEOUT
+        value: "120"
+      - key: LOG_LEVEL
+        value: info
+      # Razorpay Gateway (Optional in development, required for online settlements)
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+
+  # ============================================================================
+  # 2. REACT / VITE FRONTEND STATIC SITE
+  # ============================================================================
+  - type: web
+    name: gearshift-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    routes:
+      # Single-Page Application (SPA) Client Routing: Redirect all routes to index.html
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      # Set to your backend API URL, e.g. https://gearshift-backend.onrender.com/api/v1
+      - key: VITE_API_BASE_URL
+        sync: false
