@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { Wrench, Lock, Mail, AlertCircle, ArrowRight, ShieldCheck, CheckCircle2, User, KeyRound } from 'lucide-react';
+import { Wrench, Lock, Mail, AlertCircle, ArrowRight } from 'lucide-react';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -40,12 +40,6 @@ export default function Login() {
     } else {
       setError(result.error);
     }
-  };
-
-  const handleFillDemo = (demoEmail, demoPass) => {
-    setEmail(demoEmail);
-    setPassword(demoPass);
-    setError(null);
   };
 
   return (
@@ -120,41 +114,7 @@ export default function Login() {
             </button>
           </form>
 
-          {/* Quick Demo Fill Buttons */}
-          <div className="mt-6 pt-5 border-t border-slate-100">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-600 mb-2.5">
-              <KeyRound className="w-3.5 h-3.5 text-blue-600" />
-              <span>Quick Demo Sign-In Credentials</span>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => handleFillDemo('staff@gearshift.com', 'Staff@123')}
-                className="p-2 rounded-xl bg-slate-50 hover:bg-blue-50 hover:border-blue-200 border border-slate-200 text-left transition"
-              >
-                <span className="block text-[11px] font-bold text-slate-900">Staff Desk</span>
-                <span className="block text-[10px] text-slate-500 truncate">staff@gearshift.com</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleFillDemo('customer@test.com', 'Customer@123')}
-                className="p-2 rounded-xl bg-slate-50 hover:bg-blue-50 hover:border-blue-200 border border-slate-200 text-left transition"
-              >
-                <span className="block text-[11px] font-bold text-slate-900">Customer</span>
-                <span className="block text-[10px] text-slate-500 truncate">customer@test.com</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleFillDemo('admin@gearshift.com', 'Admin@123')}
-                className="p-2 rounded-xl bg-slate-50 hover:bg-blue-50 hover:border-blue-200 border border-slate-200 text-left transition"
-              >
-                <span className="block text-[11px] font-bold text-slate-900">Admin</span>
-                <span className="block text-[10px] text-slate-500 truncate">admin@gearshift.com</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-5 text-center">
+          <div className="mt-6 pt-5 border-t border-slate-100 text-center">
             <span className="text-xs text-slate-500">Need a customer account? </span>
             <Link to="/register" className="text-xs font-bold text-blue-600 hover:text-blue-700 transition">
               Create New Account
