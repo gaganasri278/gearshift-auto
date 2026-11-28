@@ -165,7 +165,7 @@ If the CA certificate file is missing at `/etc/secrets/ca.pem` in production, Ge
 6. **Deploy:**
    Click **Apply**. Render will automatically:
    - Build and start the Python backend web service.
-   - Run `flask db upgrade` on startup before launching Gunicorn.
+   - Run `flask db upgrade` and `flask seed-catalog` on startup before launching Gunicorn.
    - Build and publish the React static site with SPA routing rules.
 
 ---
@@ -183,9 +183,9 @@ If you prefer configuring services manually in the Render dashboard:
    - **Root Directory:** `backend`
    - **Runtime:** `Python 3`
    - **Build Command:** `pip install --upgrade pip && pip install -r requirements.txt`
-   - **Start Command:** `flask db upgrade && gunicorn -c gunicorn.conf.py wsgi:app`
+   - **Start Command:** `flask db upgrade && flask seed-catalog && gunicorn -c gunicorn.conf.py wsgi:app`
    - **Instance Type:** Free ($0/month — no credit card required).
-   *(Note: Pre-deploy commands are only available on paid instances. On Render Free tier, running `flask db upgrade` in the start command ensures migrations run automatically on every launch at zero cost).*
+   *(Note: Pre-deploy commands are only available on paid instances. On Render Free tier, running `flask db upgrade && flask seed-catalog` in the start command ensures migrations and idempotent catalog seeding run automatically on every launch at zero cost without requiring the paid Render Shell).*
 4. Add Environment Variables (from Section 4.1):
    - `FLASK_ENV=production`
    - `USE_SQLITE_FALLBACK=False`

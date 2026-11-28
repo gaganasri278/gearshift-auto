@@ -149,6 +149,19 @@ class TestCatalogSeeding(unittest.TestCase):
         self.assertEqual(res2.exit_code, 0)
         self.assertIn("Database catalog seed complete", res2.output)
 
+    def test_transaction_rollback_on_failure(self):
+        """Simulated failure during seeding must trigger transaction rollback and re-raise exception."""
+        from unittest.mock import patch
+        self.assertEqual(ServiceCategory.query.count(), 0)
+
+        with patch.object(db.session, 'commit', side_effect=RuntimeError("Simulated DB Crash")):
+            with self.assertRaises(RuntimeError):
+                seed_catalog_data(verbose=False)
+
+        # Confirm rollback left 0 committed categories or services
+        self.assertEqual(ServiceCategory.query.count(), 0)
+        self.assertEqual(Service.query.count(), 0)
+
 
 if __name__ == '__main__':
     unittest.main()

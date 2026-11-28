@@ -88,47 +88,52 @@ def seed_catalog_data(verbose=False, logger_func=None):
         'services_existing': 0,
     }
 
-    for cat_spec in STANDARD_CATALOG_DATA:
-        cat_name = cat_spec['name']
-        category = ServiceCategory.query.filter_by(name=cat_name).first()
+    try:
+        for cat_spec in STANDARD_CATALOG_DATA:
+            cat_name = cat_spec['name']
+            category = ServiceCategory.query.filter_by(name=cat_name).first()
 
-        if not category:
-            category = ServiceCategory(
-                name=cat_name,
-                description=cat_spec.get('description'),
-                icon_name=cat_spec.get('icon_name'),
-                is_active=True,
-            )
-            db.session.add(category)
-            db.session.flush()  # Populate category.id for FK assignment
-            stats['categories_created'] += 1
-            log(f"  [+] Created Category: '{category.name}' (ID: {category.id})")
-        else:
-            stats['categories_existing'] += 1
-            log(f"  [=] Existing Category: '{category.name}' (ID: {category.id})")
-
-        for svc_spec in cat_spec.get('services', []):
-            svc_name = svc_spec['name']
-            service = Service.query.filter_by(
-                category_id=category.id,
-                name=svc_name
-            ).first()
-
-            if not service:
-                service = Service(
-                    category_id=category.id,
-                    name=svc_name,
-                    description=svc_spec.get('description'),
-                    base_price=svc_spec.get('base_price'),
-                    estimated_hours=svc_spec.get('estimated_hours', Decimal('1.0')),
+            if not category:
+                category = ServiceCategory(
+                    name=cat_name,
+                    description=cat_spec.get('description'),
+                    icon_name=cat_spec.get('icon_name'),
                     is_active=True,
                 )
-                db.session.add(service)
-                stats['services_created'] += 1
-                log(f"      [+] Created Service: '{service.name}' - Base Price: INR {service.base_price}")
+                db.session.add(category)
+                db.session.flush()  # Populate category.id for FK assignment
+                stats['categories_created'] += 1
+                log(f"  [+] Created Category: '{category.name}' (ID: {category.id})")
             else:
-                stats['services_existing'] += 1
-                log(f"      [=] Existing Service: '{service.name}' (ID: {service.id}) - Preserved")
+                stats['categories_existing'] += 1
+                log(f"  [=] Existing Category: '{category.name}' (ID: {category.id})")
 
-    db.session.commit()
-    return stats
+            for svc_spec in cat_spec.get('services', []):
+                svc_name = svc_spec['name']
+                service = Service.query.filter_by(
+                    category_id=category.id,
+                    name=svc_name
+                ).first()
+
+                if not service:
+                    service = Service(
+                        category_id=category.id,
+                        name=svc_name,
+                        description=svc_spec.get('description'),
+                        base_price=svc_spec.get('base_price'),
+                        estimated_hours=svc_spec.get('estimated_hours', Decimal('1.0')),
+                        is_active=True,
+                    )
+                    db.session.add(service)
+                    stats['services_created'] += 1
+                    log(f"      [+] Created Service: '{service.name}' - Base Price: INR {service.base_price}")
+                else:
+                    stats['services_existing'] += 1
+                    log(f"      [=] Existing Service: '{service.name}' (ID: {service.id}) - Preserved")
+
+        db.session.commit()
+        return stats
+    except Exception as exc:
+        db.session.rollback()
+        log(f"  [!] Database error during catalog seeding: {exc}. Transaction rolled back.")
+        raise
