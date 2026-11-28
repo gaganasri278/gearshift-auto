@@ -3,6 +3,7 @@ from datetime import datetime, date, timezone
 from decimal import Decimal
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity, get_jwt
+from sqlalchemy.orm import joinedload, selectinload
 from ..extensions import db
 from ..models.user import User
 from ..models.vehicle import Vehicle
@@ -311,7 +312,13 @@ def list_job_cards():
                 (Vehicle.make.ilike(f"%{search}%"))
             )
 
-    job_cards = query.order_by(JobCard.created_at.desc()).all()
+    job_cards = query.options(
+        joinedload(JobCard.booking).joinedload(Booking.customer),
+        joinedload(JobCard.vehicle).joinedload(Vehicle.owner),
+        joinedload(JobCard.mechanic),
+        selectinload(JobCard.parts),
+        selectinload(JobCard.logs).joinedload(JobCardLog.updater)
+    ).order_by(JobCard.created_at.desc()).all()
 
     return jsonify({
         'success': True,

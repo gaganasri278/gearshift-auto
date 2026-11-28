@@ -2,6 +2,7 @@ import math
 from datetime import datetime, timezone
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
+from sqlalchemy.orm import joinedload, selectinload
 from ..extensions import db
 from ..models.user import User
 from ..models.vehicle import Vehicle
@@ -636,7 +637,12 @@ def list_all_bookings():
                      )
 
     total = query.count()
-    bookings = query.order_by(Booking.scheduled_date.desc(), Booking.created_at.desc())\
+    bookings = query.options(
+        joinedload(Booking.customer),
+        joinedload(Booking.vehicle),
+        joinedload(Booking.job_card),
+        selectinload(Booking.booking_services).joinedload(BookingService.service)
+    ).order_by(Booking.scheduled_date.desc(), Booking.created_at.desc())\
                     .offset((page - 1) * per_page).limit(per_page).all()
 
     return jsonify({
@@ -715,7 +721,13 @@ def get_admin_invoices():
         )
 
     total = query.count()
-    invoices = query.order_by(Invoice.created_at.desc()).offset((page - 1) * per_page).limit(per_page).all()
+    invoices = query.options(
+        joinedload(Invoice.customer),
+        joinedload(Invoice.job_card).joinedload(JobCard.vehicle).joinedload(Vehicle.owner),
+        joinedload(Invoice.job_card).joinedload(JobCard.booking),
+        selectinload(Invoice.items),
+        selectinload(Invoice.payments)
+    ).order_by(Invoice.created_at.desc()).offset((page - 1) * per_page).limit(per_page).all()
 
     return jsonify({
         'success': True,

@@ -3,8 +3,9 @@ from decimal import Decimal, ROUND_HALF_UP
 from datetime import datetime, timezone
 from flask import Blueprint, request, jsonify, current_app, send_file
 from flask_jwt_extended import jwt_required, get_jwt_identity, get_jwt
+from sqlalchemy.orm import joinedload, selectinload
 from ..extensions import db
-from ..models import Invoice, InvoiceItem, JobCard, Payment, User
+from ..models import Invoice, InvoiceItem, JobCard, Payment, User, Vehicle, Booking
 from ..utils.auth import roles_required
 from ..utils.notifications import create_notification
 from ..utils.pdf_generator import generate_invoice_pdf
@@ -78,7 +79,13 @@ def list_invoices():
     page = request.args.get('page', 1, type=int)
     per_page = request.args.get('per_page', 20, type=int)
 
-    pagination = query.order_by(Invoice.created_at.desc()).paginate(
+    pagination = query.options(
+        joinedload(Invoice.customer),
+        joinedload(Invoice.job_card).joinedload(JobCard.vehicle).joinedload(Vehicle.owner),
+        joinedload(Invoice.job_card).joinedload(JobCard.booking),
+        selectinload(Invoice.items),
+        selectinload(Invoice.payments)
+    ).order_by(Invoice.created_at.desc()).paginate(
         page=page, per_page=per_page, error_out=False
     )
 

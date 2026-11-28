@@ -4,6 +4,7 @@ from datetime import datetime, date, timezone
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity, get_jwt
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import joinedload, selectinload
 from ..extensions import db
 from ..models.booking import Booking, BookingService, SlotLock
 from ..models.vehicle import Vehicle
@@ -106,7 +107,12 @@ def list_bookings():
     if status_filter and status_filter in Booking.VALID_STATUSES:
         query = query.filter_by(status=status_filter)
 
-    bookings = query.order_by(Booking.scheduled_date.desc(), Booking.created_at.desc()).all()
+    bookings = query.options(
+        joinedload(Booking.customer),
+        joinedload(Booking.vehicle),
+        joinedload(Booking.job_card),
+        selectinload(Booking.booking_services).joinedload(BookingService.service)
+    ).order_by(Booking.scheduled_date.desc(), Booking.created_at.desc()).all()
 
     return jsonify({
         'success': True,
