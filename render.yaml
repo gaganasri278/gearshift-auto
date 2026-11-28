@@ -13,7 +13,7 @@ services:
     rootDir: backend
     plan: free # Render Free tier Web Service ($0/month, no payment method required)
     buildCommand: pip install --upgrade pip && pip install -r requirements.txt
-    startCommand: flask db upgrade && flask seed-catalog && gunicorn -c gunicorn.conf.py wsgi:app
+    startCommand: flask db upgrade && flask seed-catalog && flask seed-admin && gunicorn -c gunicorn.conf.py wsgi:app
     healthCheckPath: /api/v1/health
     envVars:
       - key: FLASK_ENV
@@ -48,6 +48,15 @@ services:
         value: "120"
       - key: LOG_LEVEL
         value: info
+      # Initial Administrator Provisioning (Managed securely in Render Dashboard)
+      - key: INITIAL_ADMIN_EMAIL
+        sync: false
+      - key: INITIAL_ADMIN_PASSWORD
+        sync: false
+      - key: INITIAL_ADMIN_NAME
+        sync: false
+      - key: INITIAL_ADMIN_PHONE
+        sync: false
       # Razorpay Gateway (Optional in development, required for online settlements)
       - key: RAZORPAY_KEY_ID
         sync: false

@@ -165,7 +165,7 @@ If the CA certificate file is missing at `/etc/secrets/ca.pem` in production, Ge
 6. **Deploy:**
    Click **Apply**. Render will automatically:
    - Build and start the Python backend web service.
-   - Run `flask db upgrade` and `flask seed-catalog` on startup before launching Gunicorn.
+   - Run `flask db upgrade`, `flask seed-catalog`, and `flask seed-admin` on startup before launching Gunicorn.
    - Build and publish the React static site with SPA routing rules.
 
 ---
@@ -183,9 +183,9 @@ If you prefer configuring services manually in the Render dashboard:
    - **Root Directory:** `backend`
    - **Runtime:** `Python 3`
    - **Build Command:** `pip install --upgrade pip && pip install -r requirements.txt`
-   - **Start Command:** `flask db upgrade && flask seed-catalog && gunicorn -c gunicorn.conf.py wsgi:app`
+   - **Start Command:** `flask db upgrade && flask seed-catalog && flask seed-admin && gunicorn -c gunicorn.conf.py wsgi:app`
    - **Instance Type:** Free ($0/month — no credit card required).
-   *(Note: Pre-deploy commands are only available on paid instances. On Render Free tier, running `flask db upgrade && flask seed-catalog` in the start command ensures migrations and idempotent catalog seeding run automatically on every launch at zero cost without requiring the paid Render Shell).*
+   *(Note: Pre-deploy commands are only available on paid instances. On Render Free tier, running `flask db upgrade && flask seed-catalog && flask seed-admin` in the start command ensures migrations, idempotent catalog seeding, and secure initial administrator bootstrap run automatically on every launch at zero cost without requiring the paid Render Shell).*
 4. Add Environment Variables (from Section 4.1):
    - `FLASK_ENV=production`
    - `USE_SQLITE_FALLBACK=False`
@@ -193,6 +193,10 @@ If you prefer configuring services manually in the Render dashboard:
    - `JWT_SECRET_KEY=<your-jwt-secret>`
    - `DATABASE_URL=<your-mysql-connection-string>`
    - `CORS_ORIGINS=https://gearshift-frontend.onrender.com`
+   - `INITIAL_ADMIN_EMAIL=<your-admin-email>`
+   - `INITIAL_ADMIN_PASSWORD=<your-strong-admin-password>`
+   - `INITIAL_ADMIN_NAME=Workshop Administrator`
+   - `INITIAL_ADMIN_PHONE=+1-555-0199`
 5. Click **Create Web Service**. Note the assigned URL (e.g. `https://gearshift-backend.onrender.com`).
 
 #### Step 2: Deploy Frontend Static Site
