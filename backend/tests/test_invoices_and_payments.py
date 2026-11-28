@@ -265,7 +265,7 @@ class InvoicesAndPaymentsTestCase(unittest.TestCase):
         self.assertEqual(anon_resp.status_code, 401)
 
     def test_pdf_generation_endpoint(self):
-        """Test 6: Valid invoice generates genuine binary PDF with no fabricated business details."""
+        """Test 6: Valid invoice generates genuine binary PDF with no fabricated business details and clean glyphs."""
         gen = self.client.post(
             '/api/v1/invoices/generate',
             headers=self.auth_headers(self.staff_token),
@@ -276,10 +276,31 @@ class InvoicesAndPaymentsTestCase(unittest.TestCase):
         pdf_resp = self.client.get(f'/api/v1/invoices/{inv_id}/pdf', headers=self.auth_headers(self.cust1_token))
         self.assertEqual(pdf_resp.status_code, 200)
         self.assertEqual(pdf_resp.content_type, 'application/pdf')
-        # PDF documents start with %PDF
+        # PDF documents start with %PDF and end with %%EOF
         self.assertTrue(pdf_resp.data.startswith(b'%PDF'))
+        self.assertTrue(b'%%EOF' in pdf_resp.data)
+        # Confirm no missing glyph font substitutions (ZapfDingbats square boxes)
+        self.assertNotIn(b'ZapfDingbats', pdf_resp.data)
         # Confirm fabricated dummy GSTIN 29AABCU9603R1ZM does not appear in the PDF binary stream
         self.assertNotIn(b'29AABCU9603R1ZM', pdf_resp.data)
+
+    def test_pdf_currency_and_glyph_safety(self):
+        """Test 6b: Currency formatting and text sanitization prevents blank missing-glyph boxes."""
+        from app.utils.pdf_generator import format_currency_inr, sanitize_pdf_text
+
+        # Test Indian numbering system comma grouping with safe ASCII Rs. prefix
+        self.assertEqual(format_currency_inr(499), "Rs. 499.00")
+        self.assertEqual(format_currency_inr(1499), "Rs. 1,499.00")
+        self.assertEqual(format_currency_inr(12500), "Rs. 12,500.00")
+        self.assertEqual(format_currency_inr(125000), "Rs. 1,25,000.00")
+        self.assertEqual(format_currency_inr(1250000), "Rs. 12,50,000.00")
+        self.assertEqual(format_currency_inr(-150.50), "-Rs. 150.50")
+        self.assertEqual(format_currency_inr(0), "Rs. 0.00")
+
+        # Test text sanitization: replaces Rupee symbol and smart quotes with safe equivalents
+        self.assertEqual(sanitize_pdf_text("Total: \u20b95,000"), "Total: Rs. 5,000")
+        self.assertEqual(sanitize_pdf_text("Special \u2018Discount\u2019"), "Special 'Discount'")
+        self.assertEqual(sanitize_pdf_text(None), "")
 
     def test_webhook_cryptographic_verification_and_idempotency(self):
         """Test 12: Server-to-server webhook verification and duplicate delivery handling."""

@@ -10,8 +10,28 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
 
 
+def sanitize_pdf_text(text):
+    """Sanitizes dynamic text for safe rendering in standard Type-1 Helvetica fonts."""
+    if text is None:
+        return ""
+    s = str(text)
+    # Replace Rupee symbol with safe representation
+    s = s.replace('\u20b9', 'Rs. ')
+    # Replace common Unicode typographic punctuation with ASCII equivalents
+    replacements = {
+        '\u2018': "'", '\u2019': "'",
+        '\u201c': '"', '\u201d': '"',
+        '\u2013': '-', '\u2014': '--',
+        '\u2026': '...',
+        '\u00a0': ' ',
+    }
+    for orig, rep in replacements.items():
+        s = s.replace(orig, rep)
+    return s
+
+
 def format_currency_inr(val):
-    """Formats decimal or float monetary value to Indian comma grouping."""
+    """Formats decimal or float monetary value to Indian comma grouping with safe ASCII currency prefix."""
     try:
         amt = Decimal(str(val or '0.00'))
     except Exception:
@@ -40,7 +60,7 @@ def format_currency_inr(val):
         formatted_int = ','.join(groups)
 
     prefix = "-" if is_neg else ""
-    return f"{prefix}₹{formatted_int}.{dec_part}"
+    return f"{prefix}Rs. {formatted_int}.{dec_part}"
 
 
 def generate_invoice_pdf(invoice, config):
@@ -179,18 +199,33 @@ def generate_invoice_pdf(invoice, config):
         alignment=1, # Centered
         textColor=colors.HexColor('#94A3B8')
     )
+    total_label_style = ParagraphStyle(
+        'TotalLabel',
+        fontName='Helvetica-Bold',
+        fontSize=10.5,
+        leading=13,
+        textColor=colors.HexColor('#0F172A')
+    )
+    total_amount_style = ParagraphStyle(
+        'TotalAmount',
+        fontName='Helvetica-Bold',
+        fontSize=11.5,
+        leading=14,
+        alignment=2, # Right aligned
+        textColor=colors.HexColor('#0F172A')
+    )
 
     story = []
 
     # Workshop config parameters - strictly no fabricated values
-    ws_name = getattr(config, 'WORKSHOP_NAME', None) or 'GearShift Auto Workshop'
-    ws_addr = getattr(config, 'WORKSHOP_ADDRESS', None)
-    ws_phone = getattr(config, 'WORKSHOP_PHONE', None)
-    ws_email = getattr(config, 'WORKSHOP_EMAIL', None)
-    ws_gstin = getattr(config, 'WORKSHOP_GSTIN', None)
-    ws_web = getattr(config, 'WORKSHOP_WEBSITE', None)
-    ws_terms = getattr(config, 'WORKSHOP_WARRANTY_TERMS', None)
-    ws_state = getattr(config, 'WORKSHOP_STATE', 'KA')
+    ws_name = sanitize_pdf_text(getattr(config, 'WORKSHOP_NAME', None) or 'GearShift Auto Workshop')
+    ws_addr = sanitize_pdf_text(getattr(config, 'WORKSHOP_ADDRESS', None))
+    ws_phone = sanitize_pdf_text(getattr(config, 'WORKSHOP_PHONE', None))
+    ws_email = sanitize_pdf_text(getattr(config, 'WORKSHOP_EMAIL', None))
+    ws_gstin = sanitize_pdf_text(getattr(config, 'WORKSHOP_GSTIN', None))
+    ws_web = sanitize_pdf_text(getattr(config, 'WORKSHOP_WEBSITE', None))
+    ws_terms = sanitize_pdf_text(getattr(config, 'WORKSHOP_WARRANTY_TERMS', None))
+    ws_state = sanitize_pdf_text(getattr(config, 'WORKSHOP_STATE', 'KA'))
 
     # Entity relationships
     jc = invoice.job_card
@@ -233,7 +268,7 @@ def generate_invoice_pdf(invoice, config):
 
     right_header = [
         Paragraph(invoice_title_text, invoice_title_style),
-        Paragraph(f"Invoice #: <b>{invoice.invoice_number}</b>", invoice_meta_style),
+        Paragraph(f"Invoice #: <b>{sanitize_pdf_text(invoice.invoice_number)}</b>", invoice_meta_style),
         Paragraph(f"Date: <b>{issue_date_str}</b>", invoice_meta_style),
         Paragraph(payment_status_markup, invoice_meta_style),
     ]
@@ -251,16 +286,17 @@ def generate_invoice_pdf(invoice, config):
     story.append(HRFlowable(width="100%", thickness=1.5, color=colors.HexColor('#0F172A'), spaceAfter=4 * mm))
 
     # 2. CUSTOMER & VEHICLE DETAILS GRID
-    cust_name = cust.full_name if cust else "N/A"
-    cust_phone = cust.phone if cust else "N/A"
-    cust_email = cust.email if cust else "N/A"
+    cust_name = sanitize_pdf_text(cust.full_name) if cust and cust.full_name else "N/A"
+    cust_phone = sanitize_pdf_text(cust.phone) if cust and cust.phone else "N/A"
+    cust_email = sanitize_pdf_text(cust.email) if cust and cust.email else "N/A"
 
-    veh_plate = veh.license_plate if veh else "N/A"
-    veh_model = f"{veh.make} {veh.model}" if veh else "N/A"
+    veh_plate = sanitize_pdf_text(veh.license_plate) if veh and veh.license_plate else "N/A"
+    veh_model = sanitize_pdf_text(f"{veh.make} {veh.model}") if veh else "N/A"
     veh_year = str(veh.year) if veh and veh.year else "N/A"
     odometer_in = f"{jc.odometer_reading_in:,} km" if (jc and jc.odometer_reading_in) else "N/A"
-    booking_no = booking.booking_number if booking else "N/A"
-    job_card_no = jc.job_card_number if jc else "N/A"
+    booking_no = sanitize_pdf_text(booking.booking_number) if booking and booking.booking_number else "N/A"
+    job_card_no = sanitize_pdf_text(jc.job_card_number) if jc and jc.job_card_number else "N/A"
+    mechanic_name = sanitize_pdf_text(jc.mechanic.full_name) if (jc and jc.mechanic and jc.mechanic.full_name) else "Assigned Tech"
 
     col1_content = [
         Paragraph("<b>BILLED TO (CUSTOMER)</b>", section_heading_style),
@@ -280,7 +316,7 @@ def generate_invoice_pdf(invoice, config):
         Paragraph("<b>JOB REFERENCE</b>", section_heading_style),
         Paragraph(f"<b>Job Card #:</b> {job_card_no}", detail_value_style),
         Paragraph(f"<b>Booking Ref:</b> {booking_no}", detail_value_style),
-        Paragraph(f"<b>Mechanic:</b> {jc.mechanic.full_name if (jc and jc.mechanic) else 'Assigned Tech'}", detail_value_style),
+        Paragraph(f"<b>Mechanic:</b> {mechanic_name}", detail_value_style),
     ]
 
     info_table = Table([[col1_content, col2_content, col3_content]], colWidths=[62 * mm, 62 * mm, 62 * mm])
@@ -303,18 +339,19 @@ def generate_invoice_pdf(invoice, config):
         Paragraph("<b>Item Description & Scope of Work</b>", table_header_style),
         Paragraph("<b>Type</b>", table_header_style),
         Paragraph("<b>Qty</b>", table_header_style),
-        Paragraph("<b>Unit Rate (₹)</b>", table_header_style),
-        Paragraph("<b>Amount (₹)</b>", table_header_style),
+        Paragraph("<b>Unit Rate (Rs.)</b>", table_header_style),
+        Paragraph("<b>Amount (Rs.)</b>", table_header_style),
     ]
 
     table_data = [items_header]
 
     row_idx = 1
     for item in invoice.items:
-        t_label = (item.item_type or 'service').capitalize()
+        t_label = sanitize_pdf_text((item.item_type or 'service').capitalize())
+        item_desc = sanitize_pdf_text(item.description or '')
         table_data.append([
             Paragraph(str(row_idx), table_cell_style),
-            Paragraph(f"<b>{item.description}</b>", table_cell_style),
+            Paragraph(f"<b>{item_desc}</b>", table_cell_style),
             Paragraph(t_label, table_cell_style),
             Paragraph(str(item.quantity), table_cell_right_style),
             Paragraph(format_currency_inr(item.unit_price), table_cell_right_style),
@@ -326,9 +363,11 @@ def generate_invoice_pdf(invoice, config):
     if len(invoice.items) == 0:
         if jc:
             for part in jc.parts:
+                part_name = sanitize_pdf_text(part.part_name)
+                part_num = sanitize_pdf_text(part.part_number)
                 table_data.append([
                     Paragraph(str(row_idx), table_cell_style),
-                    Paragraph(f"Replacement Part: <b>{part.part_name}</b> {f'({part.part_number})' if part.part_number else ''}", table_cell_style),
+                    Paragraph(f"Replacement Part: <b>{part_name}</b> {f'({part_num})' if part_num else ''}", table_cell_style),
                     Paragraph("Part", table_cell_style),
                     Paragraph(str(part.quantity), table_cell_right_style),
                     Paragraph(format_currency_inr(part.unit_price), table_cell_right_style),
@@ -336,9 +375,10 @@ def generate_invoice_pdf(invoice, config):
                 ])
                 row_idx += 1
             if jc.labour_charge and Decimal(str(jc.labour_charge)) > Decimal('0.00'):
+                labour_desc = sanitize_pdf_text(jc.labour_description or 'Comprehensive service labour')
                 table_data.append([
                     Paragraph(str(row_idx), table_cell_style),
-                    Paragraph(f"Technician Labour: <b>{jc.labour_description or 'Comprehensive service labour'}</b>", table_cell_style),
+                    Paragraph(f"Technician Labour: <b>{labour_desc}</b>", table_cell_style),
                     Paragraph("Labour", table_cell_style),
                     Paragraph("1", table_cell_right_style),
                     Paragraph(format_currency_inr(jc.labour_charge), table_cell_right_style),
@@ -406,11 +446,11 @@ def generate_invoice_pdf(invoice, config):
         ])
 
     totals_data.append([
-        Paragraph("<b>FINAL INVOICE TOTAL:</b>", brand_title_style),
-        Paragraph(f"<b>{format_currency_inr(invoice.total_amount)}</b>", brand_title_style)
+        Paragraph("<b>FINAL INVOICE TOTAL:</b>", total_label_style),
+        Paragraph(f"<b>{format_currency_inr(invoice.total_amount)}</b>", total_amount_style)
     ])
 
-    totals_table = Table(totals_data, colWidths=[55 * mm, 40 * mm])
+    totals_table = Table(totals_data, colWidths=[50 * mm, 45 * mm])
     totals_table.setStyle(TableStyle([
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
         ('TOPPADDING', (0, 0), (-1, -1), 3),
@@ -438,7 +478,7 @@ def generate_invoice_pdf(invoice, config):
 
     if invoice.notes:
         payment_info_lines.append(Spacer(1, 2 * mm))
-        payment_info_lines.append(Paragraph(f"<b>Notes:</b> {invoice.notes}", detail_value_style))
+        payment_info_lines.append(Paragraph(f"<b>Notes:</b> {sanitize_pdf_text(invoice.notes)}", detail_value_style))
 
     payment_table = Table([[payment_info_lines, totals_table]], colWidths=[91 * mm, 95 * mm])
     payment_table.setStyle(TableStyle([
@@ -457,6 +497,7 @@ def generate_invoice_pdf(invoice, config):
         "Terms & Conditions: Standard workshop terms apply. Genuine parts and labour are serviced per workshop warranty standards. "
         "Vehicle delivery is subject to full payment settlement."
     )
+    terms_text = sanitize_pdf_text(terms_text)
 
     footer_elements = [
         HRFlowable(width="100%", thickness=0.5, color=colors.HexColor('#CBD5E1'), spaceAfter=3 * mm),
