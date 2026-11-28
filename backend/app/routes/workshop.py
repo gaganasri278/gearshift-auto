@@ -3,11 +3,12 @@ from datetime import datetime, date, timezone
 from decimal import Decimal
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity, get_jwt
+from sqlalchemy import func
 from sqlalchemy.orm import joinedload, selectinload
 from ..extensions import db
 from ..models.user import User
 from ..models.vehicle import Vehicle
-from ..models.booking import Booking
+from ..models.booking import Booking, BookingService
 from ..models.job_card import JobCard, JobCardPart, JobCardLog
 from ..utils.auth import roles_required, check_resource_ownership
 from ..utils.notifications import create_notification
@@ -47,17 +48,30 @@ def get_workshop_dashboard():
     """
     today = date.today()
 
-    # 1. Live Operational Counts
-    pending_count = Booking.query.filter_by(status='pending').count()
-    confirmed_count = Booking.query.filter_by(status='confirmed').count()
-    active_jobs_count = JobCard.query.filter(
-        JobCard.status.in_(['inspection', 'parts_pending', 'in_progress', 'quality_check'])
-    ).count()
-    completed_jobs_count = JobCard.query.filter_by(status='completed').count()
-    total_vehicles_registered = Vehicle.query.count()
+    # 1. Live Operational Counts via grouped SQL
+    booking_counts = dict(
+        db.session.query(Booking.status, func.count(Booking.id)).group_by(Booking.status).all()
+    )
+    pending_count = booking_counts.get('pending', 0)
+    confirmed_count = booking_counts.get('confirmed', 0)
 
-    # 2. Recent Job Activity (Audit Logs)
-    recent_logs = JobCardLog.query.order_by(JobCardLog.created_at.desc()).limit(12).all()
+    job_card_counts = dict(
+        db.session.query(JobCard.status, func.count(JobCard.id)).group_by(JobCard.status).all()
+    )
+    active_jobs_count = sum(
+        job_card_counts.get(s, 0)
+        for s in ['inspection', 'parts_pending', 'in_progress', 'quality_check']
+    )
+    completed_jobs_count = job_card_counts.get('completed', 0)
+
+    total_vehicles_registered = db.session.query(func.count(Vehicle.id)).scalar() or 0
+
+    # 2. Recent Job Activity (Audit Logs) with eager loaded relationships
+    recent_logs = JobCardLog.query.options(
+        joinedload(JobCardLog.job_card).joinedload(JobCard.vehicle).joinedload(Vehicle.owner),
+        joinedload(JobCardLog.updater)
+    ).order_by(JobCardLog.created_at.desc()).limit(12).all()
+
     recent_activity = []
     for log in recent_logs:
         jc = log.job_card
@@ -74,32 +88,52 @@ def get_workshop_dashboard():
             'created_at': log.created_at.isoformat() if log.created_at else None
         })
 
-    # 3. Upcoming Appointments (Scheduled for today onwards)
-    upcoming_bookings = Booking.query.filter(
+    # 3. Upcoming Appointments (Scheduled for today onwards) with eager loading
+    upcoming_bookings = Booking.query.options(
+        joinedload(Booking.customer),
+        joinedload(Booking.vehicle),
+        joinedload(Booking.job_card),
+        selectinload(Booking.booking_services).joinedload(BookingService.service)
+    ).filter(
         Booking.scheduled_date >= today,
         Booking.status.in_(['pending', 'confirmed'])
     ).order_by(Booking.scheduled_date.asc(), Booking.scheduled_slot.asc()).limit(10).all()
 
-    # 4. Active Jobs Overview
-    active_job_cards = JobCard.query.filter(
+    # 4. Active Jobs Overview with eager loading
+    active_job_cards = JobCard.query.options(
+        joinedload(JobCard.booking).joinedload(Booking.customer),
+        joinedload(JobCard.vehicle).joinedload(Vehicle.owner),
+        joinedload(JobCard.mechanic),
+        selectinload(JobCard.parts),
+        selectinload(JobCard.logs).joinedload(JobCardLog.updater)
+    ).filter(
         JobCard.status.in_(['inspection', 'parts_pending', 'in_progress', 'quality_check'])
     ).order_by(JobCard.created_at.desc()).limit(15).all()
 
-    # 5. Pending incoming bookings
-    pending_bookings = Booking.query.filter_by(status='pending').order_by(Booking.created_at.desc()).limit(15).all()
+    # 5. Pending incoming bookings with eager loading
+    pending_bookings = Booking.query.options(
+        joinedload(Booking.customer),
+        joinedload(Booking.vehicle),
+        joinedload(Booking.job_card),
+        selectinload(Booking.booking_services).joinedload(BookingService.service)
+    ).filter_by(status='pending').order_by(Booking.created_at.desc()).limit(15).all()
 
-    # 6. Today's Slot & Bay Capacity Utilization
+    # 6. Today's Slot & Bay Capacity Utilization with single aggregated query
     import os
     slot_capacity = int(os.getenv('WORKSHOP_SLOT_CAPACITY', 3))
     standard_slots = ['09:00 - 11:00', '11:00 - 13:00', '14:00 - 16:00', '16:00 - 18:00']
-    today_slot_utilization = []
 
-    for slot in standard_slots:
-        active_in_slot = Booking.query.filter(
+    today_slot_counts = dict(
+        db.session.query(Booking.scheduled_slot, func.count(Booking.id))
+        .filter(
             Booking.scheduled_date == today,
-            Booking.scheduled_slot == slot,
             Booking.status.notin_(['cancelled', 'rejected'])
-        ).count()
+        ).group_by(Booking.scheduled_slot).all()
+    )
+
+    today_slot_utilization = []
+    for slot in standard_slots:
+        active_in_slot = today_slot_counts.get(slot, 0)
         today_slot_utilization.append({
             'slot': slot,
             'capacity': slot_capacity,

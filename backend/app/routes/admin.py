@@ -2,6 +2,7 @@ import math
 from datetime import datetime, timezone
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
+from sqlalchemy import func
 from sqlalchemy.orm import joinedload, selectinload
 from ..extensions import db
 from ..models.user import User
@@ -24,59 +25,90 @@ admin_bp = Blueprint('admin', __name__)
 @roles_required('admin')
 def get_admin_dashboard():
     """Retrieve comprehensive workshop-wide operational metrics and statistics."""
-    total_customers = User.query.filter_by(role='customer').count()
-    total_staff = User.query.filter(User.role.in_(['staff', 'admin'])).count()
-    total_vehicles = Vehicle.query.count()
-    total_bookings = Booking.query.count()
-    
-    pending_bookings = Booking.query.filter_by(status='pending').count()
-    confirmed_bookings = Booking.query.filter_by(status='confirmed').count()
-    in_progress_bookings = Booking.query.filter_by(status='in_progress').count()
-    completed_bookings = Booking.query.filter_by(status='completed').count()
-    cancelled_bookings = Booking.query.filter(Booking.status.in_(['cancelled', 'rejected'])).count()
-    
-    active_job_cards = JobCard.query.filter(JobCard.status != 'completed').count()
+    # 1. Grouped user counts (customer vs staff/admin)
+    user_counts = dict(
+        db.session.query(User.role, func.count(User.id)).group_by(User.role).all()
+    )
+    total_customers = user_counts.get('customer', 0)
+    total_staff = user_counts.get('staff', 0) + user_counts.get('admin', 0)
 
-    # Calculate real total revenue in INR from completed service bookings & completed job cards
-    # Revenue = (Price snapshots of completed bookings) + (Parts & Labour of completed job cards)
-    completed_booking_ids = [b.id for b in Booking.query.filter_by(status='completed').all()]
-    completed_booking_revenue = 0.0
-    if completed_booking_ids:
-        services_sum = db.session.query(db.func.sum(BookingService.price_at_booking))\
-            .filter(BookingService.booking_id.in_(completed_booking_ids)).scalar()
-        completed_booking_revenue = float(services_sum or 0.0)
+    # 2. Total vehicles
+    total_vehicles = db.session.query(func.count(Vehicle.id)).scalar() or 0
 
-    completed_job_cards = JobCard.query.filter_by(status='completed').all()
-    job_card_revenue = 0.0
-    for jc in completed_job_cards:
-        job_card_revenue += float(jc.labour_charge or 0.0)
-        for p in jc.parts:
-            job_card_revenue += float(p.unit_price or 0.0) * p.quantity
+    # 3. Grouped booking status counts
+    booking_counts = dict(
+        db.session.query(Booking.status, func.count(Booking.id)).group_by(Booking.status).all()
+    )
+    total_bookings = sum(booking_counts.values())
+    pending_bookings = booking_counts.get('pending', 0)
+    confirmed_bookings = booking_counts.get('confirmed', 0)
+    in_progress_bookings = booking_counts.get('in_progress', 0)
+    completed_bookings = booking_counts.get('completed', 0)
+    cancelled_bookings = booking_counts.get('cancelled', 0) + booking_counts.get('rejected', 0)
 
-    total_revenue = completed_booking_revenue + job_card_revenue
+    # 4. Active job cards count
+    active_job_cards = db.session.query(func.count(JobCard.id))\
+        .filter(JobCard.status != 'completed').scalar() or 0
 
-    # Invoices & Payments summary
-    total_invoices = Invoice.query.count()
-    paid_invoices = Invoice.query.filter_by(payment_status='paid').count()
-    unpaid_invoices = Invoice.query.filter_by(payment_status='unpaid').count()
-    realized_payment_revenue = float(db.session.query(db.func.sum(Payment.amount))\
+    # 5. Direct SQL aggregate calculations for total revenue (INR)
+    # Revenue = (Price snapshots of completed bookings) + (Labour & Parts of completed job cards)
+    completed_booking_revenue = float(
+        db.session.query(func.sum(BookingService.price_at_booking))\
+            .join(Booking, BookingService.booking_id == Booking.id)\
+            .filter(Booking.status == 'completed').scalar() or 0.0
+    )
+
+    completed_job_card_labour = float(
+        db.session.query(func.sum(JobCard.labour_charge))\
+            .filter(JobCard.status == 'completed').scalar() or 0.0
+    )
+
+    completed_job_card_parts = float(
+        db.session.query(func.sum(JobCardPart.unit_price * JobCardPart.quantity))\
+            .join(JobCard, JobCardPart.job_card_id == JobCard.id)\
+            .filter(JobCard.status == 'completed').scalar() or 0.0
+    )
+
+    total_revenue = completed_booking_revenue + completed_job_card_labour + completed_job_card_parts
+
+    # 6. Invoices & Payments summary
+    invoice_counts = dict(
+        db.session.query(Invoice.payment_status, func.count(Invoice.id)).group_by(Invoice.payment_status).all()
+    )
+    total_invoices = sum(invoice_counts.values())
+    paid_invoices = invoice_counts.get('paid', 0)
+    unpaid_invoices = invoice_counts.get('unpaid', 0)
+
+    realized_payment_revenue = float(db.session.query(func.sum(Payment.amount))\
         .filter(Payment.payment_status == 'successful').scalar() or 0.0)
 
-    # Recent 6 bookings
-    recent_bookings = Booking.query.order_by(Booking.created_at.desc()).limit(6).all()
-    
-    # Recent 5 registered users
+    # 7. Recent 6 bookings with eager loading
+    recent_bookings = Booking.query.options(
+        joinedload(Booking.customer),
+        joinedload(Booking.vehicle),
+        joinedload(Booking.job_card),
+        selectinload(Booking.booking_services).joinedload(BookingService.service)
+    ).order_by(Booking.created_at.desc()).limit(6).all()
+
+    # 8. Recent 5 registered users
     recent_users = User.query.order_by(User.created_at.desc()).limit(5).all()
 
-    # Category breakdown
-    categories = ServiceCategory.query.all()
+    # 9. Category breakdown with single aggregated SQL query
+    cat_counts = db.session.query(
+        ServiceCategory.id,
+        ServiceCategory.name,
+        func.count(Service.id).label('services_count')
+    ).outerjoin(Service, Service.category_id == ServiceCategory.id)\
+     .group_by(ServiceCategory.id, ServiceCategory.name)\
+     .order_by(ServiceCategory.name.asc()).all()
+
     category_distribution = [
         {
-            'category_id': c.id,
-            'name': c.name,
-            'services_count': len(c.services)
+            'category_id': cid,
+            'name': cname,
+            'services_count': scnt
         }
-        for c in categories
+        for cid, cname, scnt in cat_counts
     ]
 
     return jsonify({

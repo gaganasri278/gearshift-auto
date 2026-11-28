@@ -310,6 +310,80 @@ class TestEagerLoadingOptimization(unittest.TestCase):
         # JWT check + Total count query + main query + selectinload items + selectinload payments <= 5 queries
         self.assertLessEqual(count_i, 5)
 
+    def test_admin_dashboard_query_count_bounded_and_compatibility(self):
+        """Verify GET /api/v1/admin/dashboard uses grouped SQL aggregations with bounded queries."""
+        def call_dashboard():
+            return self.client.get(
+                '/api/v1/admin/dashboard',
+                headers={'Authorization': f'Bearer {self.admin_token}'}
+            )
+
+        resp, count, queries = self._count_queries(call_dashboard)
+        self.assertEqual(resp.status_code, 200)
+        data = resp.get_json()
+        self.assertTrue(data['success'])
+        metrics = data['metrics']
+
+        # Verify key metric accuracy and types
+        self.assertEqual(metrics['total_customers'], 1)
+        self.assertEqual(metrics['total_staff'], 2)  # admin + staff
+        self.assertEqual(metrics['total_vehicles'], 5)
+        self.assertEqual(metrics['total_bookings'], 5)
+        self.assertEqual(metrics['confirmed_bookings'], 5)
+        self.assertEqual(metrics['pending_bookings'], 0)
+        self.assertEqual(metrics['active_job_cards'], 5)
+        self.assertEqual(metrics['total_invoices'], 5)
+        self.assertIn('total_revenue', metrics)
+        self.assertIn('realized_payment_revenue', metrics)
+        self.assertEqual(metrics['currency'], 'INR')
+
+        # Verify list elements
+        self.assertIn('recent_bookings', data)
+        self.assertIn('recent_users', data)
+        self.assertIn('category_distribution', data)
+        self.assertEqual(len(data['category_distribution']), 1)
+        self.assertEqual(data['category_distribution'][0]['services_count'], 2)
+
+        # Before optimization, admin dashboard executed 36+ queries.
+        # With grouped SQL aggregations, count is bounded <= 15 queries.
+        self.assertLessEqual(count, 15, f"Admin dashboard queries too high: {count}. Expected <= 15.")
+
+    def test_workshop_dashboard_query_count_bounded_and_compatibility(self):
+        """Verify GET /api/v1/workshop/dashboard uses grouped SQL aggregations with bounded queries."""
+        def call_dashboard():
+            return self.client.get(
+                '/api/v1/workshop/dashboard',
+                headers={'Authorization': f'Bearer {self.staff_token}'}
+            )
+
+        resp, count, queries = self._count_queries(call_dashboard)
+        self.assertEqual(resp.status_code, 200)
+        data = resp.get_json()
+        self.assertTrue(data['success'])
+
+        stats = data['stats']
+        self.assertEqual(stats['confirmed_bookings'], 5)
+        self.assertEqual(stats['active_jobs'], 5)
+        self.assertEqual(stats['total_vehicles'], 5)
+
+        self.assertIn('slot_utilization', data)
+        self.assertEqual(len(data['slot_utilization']), 4)
+        for s in data['slot_utilization']:
+            self.assertIn('slot', s)
+            self.assertIn('capacity', s)
+            self.assertIn('booked', s)
+            self.assertIn('available', s)
+            self.assertIn('percentage', s)
+
+        # Verify activity logs and appointments lists exist
+        self.assertIn('recent_activity', data)
+        self.assertIn('upcoming_appointments', data)
+        self.assertIn('active_job_cards', data)
+
+        # Before optimization, workshop dashboard executed 24-32 queries.
+        # With grouped SQL aggregations, count is bounded <= 14 queries.
+        self.assertLessEqual(count, 14, f"Workshop dashboard queries too high: {count}. Expected <= 14.")
+
 
 if __name__ == '__main__':
     unittest.main()
