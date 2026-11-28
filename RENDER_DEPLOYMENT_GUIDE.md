@@ -242,11 +242,29 @@ INFO [alembic.runtime.migration] Running upgrade -> f57acabb50d4
 ```
 
 ### 3. Seed Production Catalog Data
-If your remote MySQL database is newly created and empty, populate the official service catalog using the Render Shell tab:
+If your remote MySQL database is newly created and empty, populate the official service catalog using the Render Web Service **Shell** tab:
 ```bash
-flask seed-db
+flask seed-catalog
 ```
-*(This initializes default categories: Periodic Maintenance, Diagnostics, Brake Care, AC & Cooling, Detailing, etc., with verified INR calibrated pricing).*
+*(Alternatively, you can run `flask seed-db` or `python seed_catalog.py` in the Shell tab. The seeding process is strictly idempotent: it only inserts missing categories and services, never alters existing IDs, and never modifies customer, vehicle, booking, or payment data).*
+
+**Expected Shell Output:**
+```text
+Executing idempotent catalog seeding in 'production' environment...
+  [+] Created Category: 'Periodic Maintenance Service' (ID: 1)
+      [+] Created Service: 'Basic General Service' - Base Price: INR 1499.00
+      [+] Created Service: 'Comprehensive Full Service' - Base Price: INR 4999.00
+  [+] Created Category: 'Brake & Suspension Systems' (ID: 2)
+      [+] Created Service: 'Front Brake Pad Replacement' - Base Price: INR 2450.00
+      [+] Created Service: 'Complete Brake System Overhaul' - Base Price: INR 6500.00
+  [+] Created Category: 'Diagnostics & Electrical' (ID: 3)
+      [+] Created Service: 'OBD-II Computer Diagnostic Scan' - Base Price: INR 899.00
+      [+] Created Service: 'Battery & Alternator Health Check' - Base Price: INR 499.00
+
+Seeding completed successfully:
+  - Categories created:  3
+  - Services created:    6
+```
 
 ### 4. End-to-End Workflow Check
 1. Open `https://gearshift-frontend.onrender.com`.

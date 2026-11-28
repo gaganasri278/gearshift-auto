@@ -3,7 +3,7 @@ import click
 from flask.cli import with_appcontext
 from .extensions import db
 from .models.user import User
-from .models.service import ServiceCategory, Service
+from .seeder import seed_catalog_data
 
 
 @click.command('seed-admin')
@@ -41,63 +41,31 @@ def seed_admin_command(email, password, name, phone):
 @click.command('seed-catalog')
 @with_appcontext
 def seed_catalog_command():
-    """Seeds standard automotive service categories and base services."""
-    if ServiceCategory.query.count() > 0:
-        click.echo("Service catalog already initialized. Skipping.")
-        return
+    """Seeds standard automotive service categories and base services idempotently."""
+    click.echo("Seeding standard service catalog...")
+    stats = seed_catalog_data(verbose=True, logger_func=click.echo)
+    click.echo(
+        f"Service catalog seeding complete: "
+        f"{stats['categories_created']} categories created ({stats['categories_existing']} existing), "
+        f"{stats['services_created']} services created ({stats['services_existing']} existing)."
+    )
 
-    categories_data = [
-        {
-            'name': 'Periodic Maintenance Service',
-            'description': 'Scheduled vehicle maintenance, fluid changes, and multi-point inspections.',
-            'icon_name': 'Wrench',
-            'services': [
-                {'name': 'Basic General Service', 'desc': 'Engine oil top-up, oil filter replacement, and 25-point vehicle safety check.', 'price': 1499.00, 'hours': 1.5},
-                {'name': 'Comprehensive Full Service', 'desc': 'Engine oil change, all filters replaced, spark plugs inspection, coolant flush, and 50-point check.', 'price': 4999.00, 'hours': 3.0},
-            ]
-        },
-        {
-            'name': 'Brake & Suspension Systems',
-            'description': 'Brake pads, rotor resurfacing, shock absorbers, and steering alignment.',
-            'icon_name': 'ShieldCheck',
-            'services': [
-                {'name': 'Front Brake Pad Replacement', 'desc': 'OEM grade front brake pad installation and caliper servicing.', 'price': 2450.00, 'hours': 1.5},
-                {'name': 'Complete Brake System Overhaul', 'desc': 'Front and rear pads, fluid flush, and rotor inspection.', 'price': 6500.00, 'hours': 2.5},
-            ]
-        },
-        {
-            'name': 'Diagnostics & Electrical',
-            'description': 'OBD-II computer diagnostics, battery health testing, and wiring repair.',
-            'icon_name': 'Activity',
-            'services': [
-                {'name': 'OBD-II Computer Diagnostic Scan', 'desc': 'Full electronic systems diagnostic scan with error code report.', 'price': 899.00, 'hours': 1.0},
-                {'name': 'Battery & Alternator Health Check', 'desc': 'Load testing, terminal cleaning, and charging system inspection.', 'price': 499.00, 'hours': 0.5},
-            ]
-        }
-    ]
 
-    for cat_data in categories_data:
-        services = cat_data.pop('services')
-        category = ServiceCategory(**cat_data)
-        db.session.add(category)
-        db.session.flush() # Populate category.id
-
-        for s_data in services:
-            service = Service(
-                category_id=category.id,
-                name=s_data['name'],
-                description=s_data['desc'],
-                base_price=s_data['price'],
-                estimated_hours=s_data['hours'],
-                is_active=True
-            )
-            db.session.add(service)
-
-    db.session.commit()
-    click.echo("Default automotive service catalog seeded successfully.")
+@click.command('seed-db')
+@with_appcontext
+def seed_db_command():
+    """Alias for seed-catalog: idempotently populates automotive service catalog."""
+    click.echo("Running database catalog seed (seed-db)...")
+    stats = seed_catalog_data(verbose=True, logger_func=click.echo)
+    click.echo(
+        f"Database catalog seed complete: "
+        f"{stats['categories_created']} categories created ({stats['categories_existing']} existing), "
+        f"{stats['services_created']} services created ({stats['services_existing']} existing)."
+    )
 
 
 def register_cli_commands(app):
     """Registers custom CLI commands with the Flask application."""
     app.cli.add_command(seed_admin_command)
     app.cli.add_command(seed_catalog_command)
+    app.cli.add_command(seed_db_command)
