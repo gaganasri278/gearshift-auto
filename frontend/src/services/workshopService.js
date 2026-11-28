@@ -58,7 +58,17 @@ export const workshopService = {
     return response.data;
   },
 
+  addJobCardPart: async (id, partData) => {
+    const response = await api.post(`/job-cards/${id}/parts`, partData);
+    return response.data;
+  },
+
   removePart: async (id, partId) => {
+    const response = await api.delete(`/job-cards/${id}/parts/${partId}`);
+    return response.data;
+  },
+
+  deleteJobCardPart: async (id, partId) => {
     const response = await api.delete(`/job-cards/${id}/parts/${partId}`);
     return response.data;
   },

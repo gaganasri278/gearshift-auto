@@ -333,6 +333,80 @@ class WorkshopAndJobCardTestCase(unittest.TestCase):
         self.assertEqual(del_res.status_code, 200)
         self.assertEqual(del_res.get_json()['data']['parts_total'], 91.00)
 
+    def test_job_card_parts_validation_and_lifecycle(self):
+        """Test 10b: Staff parts addition enforces validation rules and stage restrictions."""
+        b1 = self.create_booking_helper(self.cust1_token, self.v1.id)
+        self.client.patch(f'/api/v1/bookings/{b1["id"]}/accept', headers={'Authorization': f'Bearer {self.staff_token}'})
+
+        jc = self.client.post('/api/v1/job-cards', headers={'Authorization': f'Bearer {self.staff_token}'}, json={
+            'booking_id': b1['id']
+        }).get_json()['data']
+        jc_id = jc['id']
+
+        # Missing part_name -> HTTP 400
+        res_no_name = self.client.post(f'/api/v1/job-cards/{jc_id}/parts', headers={'Authorization': f'Bearer {self.staff_token}'}, json={
+            'quantity': 1,
+            'unit_price': 50.0
+        })
+        self.assertEqual(res_no_name.status_code, 400)
+        self.assertIn('part_name is required', res_no_name.get_json()['error'])
+
+        # Invalid quantity (<= 0) -> HTTP 400
+        res_zero_qty = self.client.post(f'/api/v1/job-cards/{jc_id}/parts', headers={'Authorization': f'Bearer {self.staff_token}'}, json={
+            'part_name': 'Oil Filter',
+            'quantity': 0,
+            'unit_price': 25.0
+        })
+        self.assertEqual(res_zero_qty.status_code, 400)
+
+        # Invalid unit price (< 0) -> HTTP 400
+        res_neg_price = self.client.post(f'/api/v1/job-cards/{jc_id}/parts', headers={'Authorization': f'Bearer {self.staff_token}'}, json={
+            'part_name': 'Oil Filter',
+            'quantity': 1,
+            'unit_price': -10.0
+        })
+        self.assertEqual(res_neg_price.status_code, 400)
+
+        # Add valid part with all fields
+        res_valid = self.client.post(f'/api/v1/job-cards/{jc_id}/parts', headers={'Authorization': f'Bearer {self.staff_token}'}, json={
+            'part_name': 'Synthetic Engine Oil 5W-40',
+            'part_number': 'ENG-OIL-5W40',
+            'quantity': 4,
+            'unit_price': 750.00
+        })
+        self.assertEqual(res_valid.status_code, 201)
+        part_data = res_valid.get_json()['data']['parts'][0]
+        self.assertEqual(part_data['part_name'], 'Synthetic Engine Oil 5W-40')
+        self.assertEqual(part_data['part_number'], 'ENG-OIL-5W40')
+        self.assertEqual(part_data['quantity'], 4)
+        self.assertEqual(part_data['unit_price'], 750.00)
+        self.assertEqual(part_data['total_price'], 3000.00)
+        self.assertEqual(res_valid.get_json()['data']['parts_total'], 3000.00)
+
+        # Non-existent part removal -> HTTP 404
+        res_del_404 = self.client.delete(f'/api/v1/job-cards/{jc_id}/parts/99999', headers={'Authorization': f'Bearer {self.staff_token}'})
+        self.assertEqual(res_del_404.status_code, 404)
+
+        # Transition job card to completed through valid state machine:
+        # inspection -> in_progress -> quality_check -> completed
+        self.client.patch(f'/api/v1/job-cards/{jc_id}/status', headers={'Authorization': f'Bearer {self.staff_token}'}, json={'status': 'in_progress'})
+        self.client.patch(f'/api/v1/job-cards/{jc_id}/status', headers={'Authorization': f'Bearer {self.staff_token}'}, json={'status': 'quality_check'})
+        self.client.patch(f'/api/v1/job-cards/{jc_id}/status', headers={'Authorization': f'Bearer {self.staff_token}'}, json={'status': 'completed'})
+
+        # Adding part to completed job card -> HTTP 400
+        res_post_completed = self.client.post(f'/api/v1/job-cards/{jc_id}/parts', headers={'Authorization': f'Bearer {self.staff_token}'}, json={
+            'part_name': 'Air Filter',
+            'quantity': 1,
+            'unit_price': 400.0
+        })
+        self.assertEqual(res_post_completed.status_code, 400)
+        self.assertIn('Cannot add parts to a completed job card', res_post_completed.get_json()['error'])
+
+        # Deleting part from completed job card -> HTTP 400
+        res_del_completed = self.client.delete(f'/api/v1/job-cards/{jc_id}/parts/{part_data["id"]}', headers={'Authorization': f'Bearer {self.staff_token}'})
+        self.assertEqual(res_del_completed.status_code, 400)
+        self.assertIn('Cannot modify parts on a completed job card', res_del_completed.get_json()['error'])
+
     # --- MODULE 7: CUSTOMER ACCESS & PRIVILEGES ---
 
     def test_customer_access_permissions_to_job_cards(self):
