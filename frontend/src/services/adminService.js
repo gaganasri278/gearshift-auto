@@ -1,4 +1,5 @@
 import api from './api';
+import { serviceCatalogService } from './serviceCatalogService';
 
 export const adminService = {
   // Operational Dashboard & Analytics
@@ -52,16 +53,19 @@ export const adminService = {
 
   createCategory: async (data) => {
     const response = await api.post('/admin/categories', data);
+    serviceCatalogService.clearCache();
     return response.data;
   },
 
   updateCategory: async (id, data) => {
     const response = await api.put(`/admin/categories/${id}`, data);
+    serviceCatalogService.clearCache();
     return response.data;
   },
 
   deleteCategory: async (id) => {
     const response = await api.delete(`/admin/categories/${id}`);
+    serviceCatalogService.clearCache();
     return response.data;
   },
 
@@ -72,16 +76,19 @@ export const adminService = {
 
   createService: async (data) => {
     const response = await api.post('/admin/services', data);
+    serviceCatalogService.clearCache();
     return response.data;
   },
 
   updateService: async (id, data) => {
     const response = await api.put(`/admin/services/${id}`, data);
+    serviceCatalogService.clearCache();
     return response.data;
   },
 
   deleteService: async (id) => {
     const response = await api.delete(`/admin/services/${id}`);
+    serviceCatalogService.clearCache();
     return response.data;
   },
 

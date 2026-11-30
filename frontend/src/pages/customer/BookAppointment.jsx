@@ -81,9 +81,10 @@ export default function BookAppointment() {
   const { addToast } = useToast();
   const navigate = useNavigate();
 
-  // Load initial vehicles and services catalog
+  // Load vehicles and services catalog once on mount
   useEffect(() => {
-    const init = async () => {
+    let isMounted = true;
+    const initData = async () => {
       setLoading(true);
       try {
         const [vRes, sRes, cRes] = await Promise.all([
@@ -91,32 +92,41 @@ export default function BookAppointment() {
           serviceCatalogService.listServices(),
           serviceCatalogService.listCategories(),
         ]);
-        const vList = vRes.data || [];
-        setVehicles(vList);
+        if (!isMounted) return;
+        setVehicles(vRes.data || []);
         setServices(sRes.data || []);
         setCategories(cRes.data || []);
-
-        // Pre-select vehicle if vehicle_id query parameter is present
-        const paramVehicleId = searchParams.get('vehicle_id');
-        if (paramVehicleId && vList.length > 0) {
-          const matched = vList.find((v) => v.id === parseInt(paramVehicleId));
-          if (matched) {
-            setSelectedVehicle(matched);
-            setCurrentStep(2); // Jump straight to service selection
-          } else if (vList.length > 0) {
-            setSelectedVehicle(vList[0]);
-          }
-        } else if (vList.length > 0) {
-          setSelectedVehicle(vList[0]);
-        }
       } catch (err) {
+        if (!isMounted) return;
         setError(err.message || 'Failed to load booking dependencies.');
       } finally {
-        setLoading(false);
+        if (isMounted) setLoading(false);
       }
     };
-    init();
-  }, [searchParams]);
+    initData();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Handle vehicle selection / pre-selection when vehicles list or query param changes
+  // Separated from initial API fetching to avoid repeated network calls when query params change
+  useEffect(() => {
+    if (vehicles.length === 0) return;
+
+    const paramVehicleId = searchParams.get('vehicle_id');
+    if (paramVehicleId) {
+      const matched = vehicles.find((v) => v.id === parseInt(paramVehicleId));
+      if (matched) {
+        setSelectedVehicle(matched);
+        setCurrentStep(2); // Jump straight to service selection
+        return;
+      }
+    }
+
+    // Default to first vehicle if none currently selected
+    setSelectedVehicle((prev) => prev || vehicles[0]);
+  }, [searchParams, vehicles]);
 
   // Fetch slots whenever selectedDate changes
   useEffect(() => {
