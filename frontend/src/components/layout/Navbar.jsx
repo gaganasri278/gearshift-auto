@@ -37,7 +37,7 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }) {
     if (!isAuthenticated) return;
     try {
       const res = await notificationService.list(false, 15);
-      if (res.success) {
+      if (res && res.success) {
         setNotifications(res.data || []);
         setUnreadCount(res.unread_count || 0);
       }
@@ -47,9 +47,74 @@ export default function Navbar({ onToggleSidebar, isSidebarOpen }) {
   };
 
   useEffect(() => {
-    fetchNotifications();
-    const interval = setInterval(fetchNotifications, 20000); // 20-second manual/polling check
-    return () => clearInterval(interval);
+    if (!isAuthenticated) {
+      setNotifications([]);
+      setUnreadCount(0);
+      return;
+    }
+
+    let isMounted = true;
+
+    const safeFetchNotifications = async () => {
+      if (!isAuthenticated) return;
+      try {
+        const res = await notificationService.list(false, 15);
+        if (isMounted && res && res.success) {
+          setNotifications(res.data || []);
+          setUnreadCount(res.unread_count || 0);
+        }
+      } catch (err) {
+        // Quiet fail for background notification polling
+      }
+    };
+
+    // 60-second polling interval to reduce server and database load
+    const POLLING_INTERVAL_MS = 60000;
+    let intervalId = null;
+
+    const startPolling = () => {
+      if (intervalId) return;
+      intervalId = setInterval(() => {
+        if (typeof document !== 'undefined' && document.hidden) return;
+        safeFetchNotifications();
+      }, POLLING_INTERVAL_MS);
+    };
+
+    const stopPolling = () => {
+      if (intervalId) {
+        clearInterval(intervalId);
+        intervalId = null;
+      }
+    };
+
+    // Initial fetch on mount or auth change
+    safeFetchNotifications();
+    startPolling();
+
+    // Listen to tab visibility changes
+    const handleVisibilityChange = () => {
+      if (typeof document === 'undefined') return;
+      if (document.hidden) {
+        // Pause timer while tab is in background
+        stopPolling();
+      } else {
+        // Tab became visible: fetch immediately and resume 60s timer
+        safeFetchNotifications();
+        startPolling();
+      }
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
+    return () => {
+      isMounted = false;
+      stopPolling();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+    };
   }, [isAuthenticated]);
 
   const handleMarkAsRead = async (id, e) => {
