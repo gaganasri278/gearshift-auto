@@ -1,8 +1,18 @@
-import api from './api';
+import api, { AUTH_TIMEOUT } from './api.js';
 
 export const authService = {
+  register: async (formData) => {
+    const res = await api.post('/auth/register', formData, { timeout: AUTH_TIMEOUT });
+    return res.data;
+  },
+
+  login: async (email, password) => {
+    const res = await api.post('/auth/login', { email, password }, { timeout: AUTH_TIMEOUT });
+    return res.data;
+  },
+
   getProfile: async () => {
-    const res = await api.get('/auth/me');
+    const res = await api.get('/auth/me', { timeout: AUTH_TIMEOUT });
     return res.data;
   },
 

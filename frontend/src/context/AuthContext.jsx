@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import api from '../services/api';
+import { authService } from '../services/authService.js';
 
 const AuthContext = createContext(null);
 
@@ -19,16 +19,19 @@ export const AuthProvider = ({ children }) => {
       }
 
       try {
-        const response = await api.get('/auth/me');
-        if (response.data?.success && response.data?.data) {
-          setUser(response.data.data);
+        const responseData = await authService.getProfile();
+        if (responseData?.success && responseData?.data) {
+          setUser(responseData.data);
           setToken(storedToken);
         } else {
           logout();
         }
       } catch (err) {
-        // Token invalid or expired
-        logout();
+        // Only clear session if token is explicitly rejected (401 Unauthorized)
+        // Avoid logging out users on cold-start delays or transient network interruptions
+        if (err.status === 401) {
+          logout();
+        }
       } finally {
         setLoading(false);
       }
@@ -40,8 +43,8 @@ export const AuthProvider = ({ children }) => {
   const login = async (email, password) => {
     setAuthError(null);
     try {
-      const response = await api.post('/auth/login', { email, password });
-      const { token: accessToken, user: userData } = response.data.data;
+      const responseData = await authService.login(email, password);
+      const { token: accessToken, user: userData } = responseData.data;
       
       localStorage.setItem('access_token', accessToken);
       setToken(accessToken);
@@ -57,8 +60,8 @@ export const AuthProvider = ({ children }) => {
   const register = async (formData) => {
     setAuthError(null);
     try {
-      const response = await api.post('/auth/register', formData);
-      const { token: accessToken, user: userData } = response.data.data;
+      const responseData = await authService.register(formData);
+      const { token: accessToken, user: userData } = responseData.data;
 
       localStorage.setItem('access_token', accessToken);
       setToken(accessToken);
@@ -74,9 +77,9 @@ export const AuthProvider = ({ children }) => {
   const logout = async () => {
     try {
       if (token) {
-        await api.post('/auth/logout');
+        await authService.logout();
       }
-    } catch (err) {
+    } catch {
       // Ignore network errors on logout to allow local cleanup
     } finally {
       localStorage.removeItem('access_token');

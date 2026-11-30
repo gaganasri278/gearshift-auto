@@ -86,6 +86,14 @@ export default function Register() {
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
                 <span>{error}</span>
               </div>
+              {error.toLowerCase().includes('already registered') && (
+                <div className="mt-2 pt-2 border-t border-rose-200/80 text-rose-800">
+                  <span>If your account was created during server startup, you can </span>
+                  <Link to="/login" className="font-bold underline hover:text-rose-950">
+                    Sign In here
+                  </Link>.
+                </div>
+              )}
               {details.length > 0 && (
                 <ul className="list-disc list-inside mt-1 space-y-0.5 text-rose-600/90 pl-1">
                   {details.map((d, i) => (
@@ -139,7 +147,7 @@ export default function Register() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Phone Number (Optional)
+                Phone Number *
               </label>
               <div className="relative rounded-xl">
                 <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
@@ -148,6 +156,7 @@ export default function Register() {
                 <input
                   name="phone"
                   type="tel"
+                  required
                   value={formData.phone}
                   onChange={handleChange}
                   placeholder="+91 98765 43210"
